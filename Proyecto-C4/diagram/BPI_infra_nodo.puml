@@ -1,0 +1,65 @@
+@startuml
+
+!include <c4/C4_Deployment.puml>
+
+title Diagrama de Despliegue – Banca Por Internet en Azure
+
+Deployment_Node(azure, "Azure Cloud", "Plataforma de nube pública") {
+  Deployment_Node(region, "Azure Region (ej. East US)", "Región geográfica") {
+    Deployment_Node(rg, "Resource Group: BancaRG", "Contiene todos los recursos") {
+
+      Deployment_Node(frontDoor, "Azure Front Door", "Balanceo global de tráfico / WAF")
+      Deployment_Node(apiMgmt, "Azure API Management", "Puerta de enlace API unificada (opcional)")
+
+      Deployment_Node(aks, "AKS Cluster", "Azure Kubernetes Service para microservicios") {
+        Container_Boundary(services, "Contenedores en AKS") {
+          Container(msCuentas, "MS Cuentas", "Spring Boot (Docker)", "Servicio de cuentas (API REST)")
+          Container(msMovs, "MS Movimientos", "Spring Boot (Docker)", "Servicio de transacciones (API REST)")
+          Container(msTrf, "MS Transferencias", "Spring Boot (Docker)", "Servicio de transferencias (API REST)")
+          Container(msAuth, "MS Autenticación", "Spring Boot (Docker)", "Servicio de autenticación (OAuth2/JWT)")
+          Container(msNotif, "MS Notificaciones", "Spring Boot (Docker)", "Servicio de notificaciones (Kafka/Pub-Sub)")
+          Container(apiGW, "API Gateway (BFF)", "Node.js (Express)", "Enrutador unificado (SPA/Móvil)")
+        }
+      }
+
+      Deployment_Node(keyVault, "Azure Key Vault", "Gestión de secretos y certificados (TLS)")
+      Deployment_Node(cache, "Azure Cache for Redis", "Caché distribuida en memoria (TLS)")
+      Deployment_Node(sqlDb, "Azure SQL Database (PostgreSQL)", "BD relacional gestionada (TDE AES-256)")
+      Deployment_Node(cosmos, "Azure Cosmos DB", "Base NoSQL (para sesiones o telemetría)")
+      Deployment_Node(acr, "Azure Container Registry", "Repositorio de imágenes Docker (TLS)")
+
+      Deployment_Node(appInsights, "Azure Application Insights", "Monitorización de aplicaciones")
+      Deployment_Node(logAnalytics, "Log Analytics Workspace", "Almacenamiento central de logs/telemetría")
+      Deployment_Node(monitor, "Azure Monitor", "Métricas y alertas de plataforma")
+
+    }
+  }
+}
+
+' Conexiones seguras entre componentes
+Rel(frontDoor, apiGW, "HTTPS/TLS")
+Rel(apiGW, msCuentas, "REST (HTTPS/TLS)")
+Rel(apiGW, msMovs, "REST (HTTPS/TLS)")
+Rel(apiGW, msTrf, "REST (HTTPS/TLS)")
+Rel(apiGW, msAuth, "REST (HTTPS/TLS)")
+Rel(apiGW, msNotif, "REST (HTTPS/TLS)")
+
+Rel(msAuth, keyVault, "Obtiene secretos (HTTPS/TLS)")
+Rel(msCuentas, sqlDb, "Lee/Escribe datos (JDBC/TLS)")
+Rel(msTrf, sqlDb, "Lee/Escribe datos (JDBC/TLS)")
+Rel(msMovs, sqlDb, "Lee/Escribe datos (JDBC/TLS)")
+Rel(msAuth, cosmos, "Sesiones token (HTTPS/TLS)")
+Rel(msNotif, cache, "Datos en caché (TLS)")
+Rel(msCuentas, cache, "Datos en caché (TLS)")
+Rel(msMovs, cache, "Datos en caché (TLS)")
+
+' Telemetría y monitoreo
+Rel(services, appInsights, "Envía métricas y traces (HTTPS)")
+Rel(services, logAnalytics, "Envía logs de aplicación (HTTPS)")
+Rel(services, monitor, "Envía métricas del contenedor (HTTPS)")
+Rel(appInsights, monitor, "Integra datos de aplicación")
+Rel(logAnalytics, monitor, "Centraliza logs y métricas")
+
+Rel(aks, acr, "Descarga contenedores (HTTPS)")
+@enduml
+

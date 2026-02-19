@@ -1,0 +1,74 @@
+@startuml
+
+!include ../include/C4_Deployment.puml
+!include ../include/C4_Context.puml
+
+LAYOUT_TOP_DOWN()
+scale 0.9
+title Banca por Internet BP – Arquitectura de Despliegue (Vista Ejecutiva)
+'subtitle Plataforma Multi-Región en Microsoft Azure – Alta Disponibilidad y Seguridad
+
+Person(customer, "Clientes Banca Personas", "Web y App Móvil")
+
+' ========================
+' CAPA GLOBAL
+' ========================
+Deployment_Node(global, "Capa Global Azure", "Entrada Segura y Distribución", "Alta disponibilidad global") {
+    Deployment_Node(frontdoor, "Azure Front Door + WAF", "Balanceo Global", "Enrutamiento inteligente y protección perimetral")
+}
+
+Rel(customer, frontdoor, "Acceso Seguro HTTPS")
+
+' ========================
+' REGIÓN PRIMARIA
+' ========================
+Deployment_Node(regionA, "Región Primaria", "Azure Region A", "Operación Activa") {
+
+    Deployment_Node(aksA, "Plataforma Digital BP", "AKS – Microservicios", "BFF + Servicios de negocio") 
+    
+    Deployment_Node(dataA, "Capa de Datos", "PostgreSQL + Cosmos DB + Redis", "Persistencia transaccional y caché")
+
+    Deployment_Node(obsA, "Monitoreo y Seguridad", "Azure Monitor + Defender", "Observabilidad y protección continua")
+}
+
+' ========================
+' REGIÓN SECUNDARIA (DR)
+' ========================
+Deployment_Node(regionB, "Región Secundaria", "Azure Region B", "Continuidad Operativa / DR") {
+
+    Deployment_Node(aksB, "Plataforma Digital BP", "AKS Replica", "Failover automático")
+
+    Deployment_Node(dataB, "Datos Replicados", "Geo-Replicación", "RPO/RTO controlado")
+}
+
+' ========================
+' SERVICIOS COMPARTIDOS
+' ========================
+Deployment_Node(shared, "Servicios Transversales", "Azure Cloud Services", "") {
+    Deployment_Node(keyvault, "Key Vault", "Gestión de secretos", "")
+    Deployment_Node(acr, "Container Registry", "Imágenes certificadas", "")
+    Deployment_Node(backup, "Azure Backup", "Respaldo y recuperación", "")
+}
+
+' ========================
+' SISTEMAS EXTERNOS
+' ========================
+System_Ext(core, "Core Bancario", "Sistema Central")
+System_Ext(external, "Redes y Servicios Externos", "Transferencias / SMS / Correo / Biométrico")
+
+Rel(frontdoor, aksA, "Enrutamiento Activo")
+Rel(frontdoor, aksB, "Failover Automático")
+
+Rel(aksA, dataA, "Transacciones")
+Rel(aksB, dataB, "Replica")
+
+Rel(aksA, core, "Integración Segura")
+Rel(aksA, external, "Servicios Complementarios")
+
+Rel(aksA, keyvault, "Secretos")
+Rel(aksA, acr, "Imágenes")
+Rel(dataA, backup, "Respaldo")
+
+@enduml
+
+

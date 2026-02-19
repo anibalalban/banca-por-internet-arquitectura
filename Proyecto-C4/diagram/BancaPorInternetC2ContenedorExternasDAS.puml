@@ -1,0 +1,40 @@
+@startuml
+!include <c4/C4_Container.puml>
+
+LAYOUT_TOP_DOWN()
+
+title Diagrama de Contenedores – Integración Externa\nBanca Por Internet
+
+System_Boundary(banking_system, "Banca Por Internet") {
+
+    Container(accounts_srv, "MS Cuentas", "Spring Boot")
+    Container(transactions_srv, "MS Movimientos", "Spring Boot")
+    Container(transfers_srv, "MS Transferencias", "Spring Boot")
+    Container(notifications_srv, "MS Notificaciones", "Spring Boot")
+    Container(auth_srv, "MS Autenticación", "Spring Boot")
+}
+
+System_Ext(mainframe, "Core Banking", "SOAP/REST")
+System_Ext(Complementarios, "Sistema Datos Cliente", "REST")
+System_Ext(trf_ext, "Sistema Transferencias", "SOAP/REST")
+System_Ext(banco_externo, "Banco Externo", "ISO20022")
+System_Ext(aim, "Sistema IAM", "OAuth2/JWT")
+System_Ext(Biometrico, "Sistema Biométrico", "REST")
+System_Ext(mail_system, "Sistema Correo", "SMTP")
+System_Ext(sms_system, "Sistema SMS", "HTTPS/API")
+
+Rel(accounts_srv, mainframe, "Consulta cuentas/saldos")
+Rel(accounts_srv, Complementarios, "Consulta datos adicionales")
+Rel(transactions_srv, mainframe, "Consulta movimientos")
+
+Rel(transfers_srv, trf_ext, "Orquesta transferencia")
+Rel(trf_ext, banco_externo, "Interbancaria ISO20022")
+
+Rel(auth_srv, aim, "Valida credenciales")
+Rel(auth_srv, Biometrico, "Verificación facial")
+
+Rel(notifications_srv, mail_system, "Envía correo")
+Rel(notifications_srv, sms_system, "Envía SMS")
+
+@enduml
+

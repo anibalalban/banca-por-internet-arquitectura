@@ -1,0 +1,72 @@
+@startuml
+!include <c4/C4_Container.puml>
+!include <office/Users/user.puml>
+!include <office/Users/mobile_user.puml>
+
+LAYOUT_TOP_DOWN()
+
+title Diagrama de Contenedores – Arquitectura Interna\nBanca Por Internet
+
+Person(customer, "Cliente", "<$user> <$mobile_user>\nCanal Web o Móvil")
+
+System_Boundary(banking_system, "Banca Por Internet") {
+
+    Container(spa, "SPA Web", "Angular", "Frontend Web")
+    Container(mobile_app, "App Móvil", "Flutter", "Aplicación móvil")
+
+    Container_Boundary(bff, "API Gateways (BFF)") {
+        Container(api_gateway_web, "BFF Web", "Node.js", "Gateway canal Web")
+        Container(api_gateway_mobile, "BFF Móvil", "Node.js", "Gateway canal Móvil")
+    }
+
+    Container_Boundary(domain, "Microservicios de Dominio") {
+        Container(accounts_srv, "MS Cuentas", "Spring Boot", "Gestión de cuentas")
+        Container(transactions_srv, "MS Movimientos", "Spring Boot", "Gestión de movimientos")
+        Container(transfers_srv, "MS Transferencias", "Spring Boot", "Procesa transferencias")
+        Container(notifications_srv, "MS Notificaciones", "Spring Boot", "Gestión de alertas")
+        Container(auth_srv, "MS Autenticación", "Spring Boot", "OAuth2, JWT, biometría")
+    }
+
+    Container_Boundary(data, "Almacenamiento de Datos") {
+        ContainerDb(accounts_db, "DB Cuentas", "PostgreSQL", "Exclusiva MS Cuentas")
+        ContainerDb(transactions_db, "DB Movimientos", "PostgreSQL", "Exclusiva MS Movimientos")
+        ContainerDb(transfers_db, "DB Transferencias", "PostgreSQL", "Exclusiva MS Transferencias")
+        ContainerDb(sessions_db, "DB Sesiones", "NoSQL", "Tokens y sesiones")
+        ContainerDb(audit_db, "DB Auditoría", "PostgreSQL", "Append-only")
+        Container(cache, "Cache Distribuida", "Redis", "Cache-Aside")
+    }
+
+    Container_Boundary(messaging, "Plataforma de Eventos") {
+        Container(message_bus, "Bus de Eventos", "Kafka", "Arquitectura EDA")
+    }
+}
+
+Rel(customer, spa, "Usa")
+Rel(customer, mobile_app, "Usa")
+
+Rel(spa, api_gateway_web, "HTTPS/REST")
+Rel(mobile_app, api_gateway_mobile, "HTTPS/REST")
+
+Rel(api_gateway_web, auth_srv, "OAuth2")
+Rel(api_gateway_mobile, auth_srv, "OAuth2")
+
+Rel(api_gateway_web, accounts_srv, "REST")
+Rel(api_gateway_mobile, accounts_srv, "REST")
+
+Rel(api_gateway_web, transactions_srv, "REST")
+Rel(api_gateway_mobile, transactions_srv, "REST")
+
+Rel(api_gateway_web, transfers_srv, "REST")
+Rel(api_gateway_mobile, transfers_srv, "REST")
+
+Rel(accounts_srv, accounts_db, "SQL")
+Rel(transactions_srv, transactions_db, "SQL")
+Rel(transfers_srv, transfers_db, "SQL")
+Rel(auth_srv, sessions_db, "NoSQL")
+Rel(transfers_srv, audit_db, "SQL")
+Rel(accounts_srv, cache, "Redis")
+
+Rel(transactions_srv, message_bus, "Publica evento")
+Rel(message_bus, notifications_srv, "Consume evento")
+
+@enduml

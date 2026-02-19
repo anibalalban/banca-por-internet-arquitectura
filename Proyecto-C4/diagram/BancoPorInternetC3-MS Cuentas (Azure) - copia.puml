@@ -1,0 +1,21 @@
+@startuml
+!include <c4/C4_Component.puml>
+LAYOUT_TOP_DOWN()
+title Diagrama de Componentes – MS Cuentas (Azure)
+
+Person(cliente, "Cliente Banca Personas", "Usuario (web/móvil)") 
+
+System_Ext(core, "Core Bancario", "Sistema central (SOAP/REST)")
+
+Container_Boundary(ms_cuentas, "Microservicio Cuentas (Azure Kubernetes Service)") {
+    Component(api_cuentas, "API Cuentas", "Java Spring Boot", "Expone REST (consulta/actualización de cuentas) con OAuth2/JWT")
+    Component(dom_cuentas, "Servicio Dominio Cuentas", "Java/Spring", "Lógica de negocio de cuentas (valida y procesa operaciones)")
+    Component(cache_redis, "Caché Redis", "Azure Cache for Redis", "Caché distribuida para lecturas frecuentes (datos de cuenta)")
+    Component(db_cuentas, "Base de datos Cuentas", "Azure SQL DB (PostgreSQL)", "Almacena datos de cuentas; cifrado TDE AES-256 por defecto")
+}
+Rel(cliente, api_cuentas, "HTTPS/TLS (OAuth2/JWT)", "JSON/REST")
+Rel(api_cuentas, dom_cuentas, "Llamada interna (HTTPS/REST)", "JSON/REST")
+Rel(dom_cuentas, cache_redis, "Lect./Escrit. datos frecuentes", "TLS/Redis")
+Rel(dom_cuentas, db_cuentas, "SQL (JDBC)", "AES-256")
+Rel(dom_cuentas, core, "SOAP/REST", "Consulta saldo y datos maestros")
+@enduml

@@ -1,0 +1,28 @@
+@startuml
+!include ../include/C4_Container.puml
+!include ../include/C4_Component.puml
+!include ../include/C4_Context.puml
+
+Container_Boundary(ms_trf, "MS – Transferencias (AKS)") {
+    Component(api_trf, "API Transferencias", "Java Spring Boot","Exponen endpoints REST (/transfer, /status) protegidos con OAuth2/JWT")
+        ' @OAuth2: tokens emitidos por Azure AD para /login,/refresh
+        ' @ReadinessProbe activo para asegurar salud
+    Component(domain_trf, "Dominio Transferencias", "Java Spring Boot","Lógica de negocio de pagos entre cuentas, aplica patrones Saga")
+        ' @CircuitBreaker en llamadas a servicios externos (core bancario, pasarela)
+    Component(db_trf, "DB Transferencias", "Azure SQL Database (PostgreSQL)","Almacena transacciones de pago (ACID, cifrado TDE AES-256)")
+    Component(audit_trf, "Servicio Auditoría", "Java Spring Boot","Registra cada transacción en la DB de auditoría (append-only)")
+        ' @KeyVault: claves para firmar logs y certificados TLS
+    Component(db_audit, "DB Auditoría", "Azure SQL Database (PostgreSQL)","Log inmutable de auditoría (TDE AES-256)")
+}
+System_Ext(mainframe, "Core Bancario", "SOAP/REST", "Consulta saldos y datos maestros")
+System_Ext(trf_ext, "Pasarela de Transferencias", "SOAP/REST", "Procesa transferencias externas")
+System_Ext(bank_ext, "Banco Externo", "ISO20022", "Red bancaria global")
+Rel(api_trf, domain_trf, "Invoca servicio dominio", "HTTPS/TLS")
+Rel(domain_trf, db_trf, "Lee/Escribe transacciones", "SQL/TLS")
+Rel(domain_trf, mainframe, "Consulta datos cliente", "SOAP/TLS")
+Rel(domain_trf, trf_ext, "Envia solicitud de pago", "SOAP/TLS")
+Rel(trf_ext, bank_ext, "Orquesta transferencia interbancaria", "ISO20022/TLS")
+Rel(domain_trf, audit_trf, "Notifica auditoría", "REST/TLS")
+Rel(audit_trf, db_audit, "Registra log", "SQL/TLS")
+
+@enduml

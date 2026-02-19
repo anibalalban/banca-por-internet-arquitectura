@@ -1,0 +1,242 @@
+@startuml
+
+' ============================================================
+' Deployment - Banca por Internet BP (Azure, Multi-Region, HA)
+' ============================================================
+
+!include ../include/C4_Deployment.puml
+!include ../include/C4_Container.puml
+!include ../include/C4_Component.puml
+!include ../include/C4_Context.puml
+
+LAYOUT_TOP_DOWN()
+title Diagrama de Despliegue - Plataforma Banca por Internet (BP) en Azure (Multi-Región / HA)
+
+' -------------------------
+' Personas / Clientes
+' -------------------------
+Person(customer, "Cliente Banca Personas", "Accede vía Web (SPA) o App Móvil")
+
+' -------------------------
+' Edge / Entrada Global
+' -------------------------
+Deployment_Node(azure_edge, "Azure Global Edge", "Front Door + WAF", "Entrada global, enrutamiento por salud/latencia, failover regional") {
+  Deployment_Node(dns, "DNS", "Azure DNS", "Resolución de nombre")
+  Deployment_Node(frontdoor, "Global HTTP(S) Entry", "Azure Front Door (WAF)", "TLS termination, WAF, routing multi-región")
+}
+
+Rel(customer, dns, "Resuelve dominio", "DNS")
+Rel(customer, frontdoor, "Accede a la plataforma", "HTTPS")
+Rel(dns, frontdoor, "Entrega endpoint", "DNS")
+
+' -------------------------
+' Artefactos compartidos (global)
+' -------------------------
+Deployment_Node(shared, "Servicios Compartidos", "Azure", "Capacidades transversales a toda la plataforma") {
+  Deployment_Node(acr, "Repositorio de Imágenes", "Azure Container Registry (ACR)", "Imágenes Docker firmadas / escaneo")
+  Deployment_Node(keyvault, "Gestión de Secretos/Claves", "Azure Key Vault", "Secretos, llaves, certificados (CMK/TLS)")
+  Deployment_Node(monitoring, "Observabilidad", "Azure Monitor + Log Analytics + App Insights", "Métricas, logs, trazas, alertas")
+  Deployment_Node(defender, "Seguridad Cloud", "Microsoft Defender for Cloud", "Postura y detección de amenazas")
+  Deployment_Node(blob, "Almacenamiento", "Azure Blob Storage", "Artefactos, evidencias, exports de logs/backups")
+  Deployment_Node(backup, "Respaldo", "Azure Backup / Recovery Services Vault", "Backups y retención")
+}
+
+Rel(frontdoor, keyvault, "Obtiene certificados (opcional)", "Managed Identity")
+Rel(frontdoor, monitoring, "Métricas/Logs WAF/Access", "Diagnostic Settings")
+
+' -------------------------
+' Región Primaria (A)
+' -------------------------
+Deployment_Node(region_primary, "Región Primaria", "Azure Region A", "Activo/Activo o Activo/Pasivo según política") {
+
+  Deployment_Node(vnetA, "Red", "VNet + Subnets", "Segmentación (DMZ / App / Data)") {
+
+    Deployment_Node(appgwA, "Ingreso Regional", "Application Gateway (WAF)", "WAF regional + balanceo L7") {
+      Deployment_Node(ingA, "Ingress", "AGIC / Ingress Controller", "Publica servicios en AKS")
+    }
+
+    Deployment_Node(aksA, "Plataforma de Contenedores", "Azure Kubernetes Service (AKS)", "Multi-AZ, auto-healing, HPA") {
+
+      Deployment_Node(ns_bffA, "Namespace: bff", "Kubernetes", "Gateways por canal (BFF)") {
+        Container(api_gateway_web_A, "API Gateway Web (BFF)", "Node.js (Express)", "Ruteo/Agregación, CB/Retry")
+        Container(api_gateway_mobile_A, "API Gateway Móvil (BFF)", "Node.js (Express)", "Ruteo/Agregación, CB/Retry")
+      }
+
+      Deployment_Node(ns_domainA, "Namespace: domain", "Kubernetes", "Microservicios de negocio") {
+        Container(ms_auth_A, "MS Autenticación", "Java Spring Boot", "OAuth2/JWT + biometría (onboarding)")
+        Container(ms_accounts_A, "MS Cuentas", "Java Spring Boot", "Consultas de cuentas/saldos")
+        Container(ms_mov_A, "MS Movimientos", "Java Spring Boot", "Histórico/Movimientos")
+        Container(ms_trf_A, "MS Transferencias", "Java Spring Boot", "Transferencias (Saga / idempotencia)")
+        Container(ms_notif_A, "MS Notificaciones", "Java Spring Boot", "Suscribe eventos y notifica (email/sms)")
+      }
+
+      Deployment_Node(ns_obsA, "Namespace: observability", "Kubernetes", "Agentes/sidecars") {
+        Container(otelA, "Agente de Trazas", "OpenTelemetry Collector", "Trazas distribuidas hacia App Insights")
+        Container(fluentA, "Agente de Logs", "Fluent Bit/Agent", "Logs hacia Log Analytics / Elastic")
+      }
+    }
+
+    Deployment_Node(dataA, "Capa de Datos", "Servicios PaaS", "DB por servicio + caché + eventos") {
+      Deployment_Node(pgA, "Relacional", "Azure Database for PostgreSQL", "HA + replicación") {
+        ContainerDb(accounts_db_A, "DB Cuentas", "PostgreSQL", "DB exclusiva de MS Cuentas")
+        ContainerDb(transactions_db_A, "DB Movimientos", "PostgreSQL", "DB exclusiva de MS Movimientos")
+        ContainerDb(transfers_db_A, "DB Transferencias", "PostgreSQL", "DB exclusiva de MS Transferencias")
+        ContainerDb(audit_db_A, "DB Auditoría", "PostgreSQL (append-only)", "Auditoría inmutable")
+      }
+
+      Deployment_Node(cosmosA, "NoSQL", "Azure Cosmos DB", "Sesiones/tokens, multi-región") {
+        ContainerDb(sessions_db_A, "DB Sesiones", "Cosmos DB", "Tokens/refresh/sesiones")
+      }
+
+      Deployment_Node(redisA, "Caché", "Azure Cache for Redis", "Cache-Aside para lecturas frecuentes") {
+        Container(cache_A, "Caché Distribuida", "Redis", "Baja latencia")
+      }
+
+      Deployment_Node(eventsA, "Eventos", "Azure Event Hubs (Kafka endpoint)", "Bus de eventos para EDA") {
+        Container(message_bus_A, "Bus de Eventos", "Kafka API", "Eventos de transacciones/notificaciones")
+      }
+    }
+
+    Deployment_Node(opsA, "Operación/Diagnóstico", "Azure", "Monitoreo local + diagnósticos") {
+      Deployment_Node(laA, "Workspace", "Log Analytics", "Logs por región")
+      Deployment_Node(aiA, "APM", "Application Insights", "Trazas, dependencias, SLOs")
+    }
+  }
+}
+
+' -------------------------
+' Región Secundaria (B)
+' -------------------------
+Deployment_Node(region_secondary, "Región Secundaria", "Azure Region B", "HA multi-región / DR (failover)") {
+
+  Deployment_Node(vnetB, "Red", "VNet + Subnets", "Segmentación (DMZ / App / Data)") {
+
+    Deployment_Node(appgwB, "Ingreso Regional", "Application Gateway (WAF)", "WAF regional + balanceo L7") {
+      Deployment_Node(ingB, "Ingress", "AGIC / Ingress Controller", "Publica servicios en AKS")
+    }
+
+    Deployment_Node(aksB, "Plataforma de Contenedores", "Azure Kubernetes Service (AKS)", "Multi-AZ, auto-healing, HPA") {
+
+      Deployment_Node(ns_bffB, "Namespace: bff", "Kubernetes", "Gateways por canal (BFF)") {
+        Container(api_gateway_web_B, "API Gateway Web (BFF)", "Node.js (Express)", "Ruteo/Agregación, CB/Retry")
+        Container(api_gateway_mobile_B, "API Gateway Móvil (BFF)", "Node.js (Express)", "Ruteo/Agregación, CB/Retry")
+      }
+
+      Deployment_Node(ns_domainB, "Namespace: domain", "Kubernetes", "Microservicios de negocio") {
+        Container(ms_auth_B, "MS Autenticación", "Java Spring Boot", "OAuth2/JWT + biometría (onboarding)")
+        Container(ms_accounts_B, "MS Cuentas", "Java Spring Boot", "Consultas de cuentas/saldos")
+        Container(ms_mov_B, "MS Movimientos", "Java Spring Boot", "Histórico/Movimientos")
+        Container(ms_trf_B, "MS Transferencias", "Java Spring Boot", "Transferencias (Saga / idempotencia)")
+        Container(ms_notif_B, "MS Notificaciones", "Java Spring Boot", "Suscribe eventos y notifica (email/sms)")
+      }
+
+      Deployment_Node(ns_obsB, "Namespace: observability", "Kubernetes", "Agentes/sidecars") {
+        Container(otelB, "Agente de Trazas", "OpenTelemetry Collector", "Trazas distribuidas hacia App Insights")
+        Container(fluentB, "Agente de Logs", "Fluent Bit/Agent", "Logs hacia Log Analytics / Elastic")
+      }
+    }
+
+    Deployment_Node(dataB, "Capa de Datos", "Servicios PaaS", "Réplicas/pares en región secundaria") {
+      Deployment_Node(pgB, "Relacional", "Azure Database for PostgreSQL", "Réplicas / geo-replicación") {
+        ContainerDb(accounts_db_B, "DB Cuentas (Replica)", "PostgreSQL", "Read replica / standby")
+        ContainerDb(transactions_db_B, "DB Movimientos (Replica)", "PostgreSQL", "Read replica / standby")
+        ContainerDb(transfers_db_B, "DB Transferencias (Replica)", "PostgreSQL", "Read replica / standby")
+        ContainerDb(audit_db_B, "DB Auditoría (Replica)", "PostgreSQL", "Replica/standby")
+      }
+
+      Deployment_Node(cosmosB, "NoSQL", "Azure Cosmos DB", "Multi-región (active-active)") {
+        ContainerDb(sessions_db_B, "DB Sesiones", "Cosmos DB", "Multi-master según política")
+      }
+
+      Deployment_Node(redisB, "Caché", "Azure Cache for Redis", "Geo-replicación (opcional)") {
+        Container(cache_B, "Caché Distribuida", "Redis", "Baja latencia")
+      }
+
+      Deployment_Node(eventsB, "Eventos", "Azure Event Hubs (Kafka endpoint)", "Geo-DR / pairing") {
+        Container(message_bus_B, "Bus de Eventos", "Kafka API", "Eventos de transacciones/notificaciones")
+      }
+    }
+
+    Deployment_Node(opsB, "Operación/Diagnóstico", "Azure", "Monitoreo local + diagnósticos") {
+      Deployment_Node(laB, "Workspace", "Log Analytics", "Logs por región")
+      Deployment_Node(aiB, "APM", "Application Insights", "Trazas, dependencias, SLOs")
+    }
+  }
+}
+
+' -------------------------
+' Sistemas externos
+' -------------------------
+System_Ext(core, "Core Banking System", "SOAP/REST", "Sistema bancario central")
+System_Ext(complement, "Sistema de Datos Adicionales", "REST", "Datos complementarios de cliente")
+System_Ext(trf_ext, "Sistema de Transferencias Externo", "SOAP/REST/ISO20022", "Interbancario/red externa")
+System_Ext(sms, "Pasarela SMS Externa", "HTTPS API", "Proveedor SMS")
+System_Ext(email, "Sistema Correo", "SMTP", "Proveedor/relay de correo")
+System_Ext(bio, "Sistema Biométrico Externo", "REST", "Verificación facial")
+System_Ext(idp, "IAM / IdP", "OAuth2/OIDC", "Azure AD B2C / IAM corporativo")
+
+' -------------------------
+' Relaciones
+' -------------------------
+Rel(frontdoor, appgwA, "Enruta (región primaria)", "HTTPS")
+Rel(frontdoor, appgwB, "Enruta (región secundaria)", "HTTPS")
+
+Rel(appgwA, api_gateway_web_A, "Publica endpoints", "HTTPS")
+Rel(appgwA, api_gateway_mobile_A, "Publica endpoints", "HTTPS")
+Rel(appgwB, api_gateway_web_B, "Publica endpoints", "HTTPS")
+Rel(appgwB, api_gateway_mobile_B, "Publica endpoints", "HTTPS")
+
+Rel(api_gateway_web_A, ms_auth_A, "Auth", "HTTPS/REST")
+Rel(api_gateway_mobile_A, ms_auth_A, "Auth", "HTTPS/REST")
+Rel(api_gateway_web_B, ms_auth_B, "Auth", "HTTPS/REST")
+Rel(api_gateway_mobile_B, ms_auth_B, "Auth", "HTTPS/REST")
+
+Rel(ms_auth_A, idp, "Emite/valida JWT", "OIDC/OAuth2")
+Rel(ms_auth_B, idp, "Emite/valida JWT", "OIDC/OAuth2")
+Rel(ms_auth_A, bio, "Onboarding facial", "HTTPS/REST")
+Rel(ms_auth_B, bio, "Onboarding facial", "HTTPS/REST")
+
+Rel(api_gateway_web_A, ms_accounts_A, "Consulta cuentas", "HTTPS/REST")
+Rel(api_gateway_web_A, ms_mov_A, "Consulta movimientos", "HTTPS/REST")
+Rel(api_gateway_web_A, ms_trf_A, "Transferencias", "HTTPS/REST")
+
+Rel(api_gateway_web_B, ms_accounts_B, "Consulta cuentas", "HTTPS/REST")
+Rel(api_gateway_web_B, ms_mov_B, "Consulta movimientos", "HTTPS/REST")
+Rel(api_gateway_web_B, ms_trf_B, "Transferencias", "HTTPS/REST")
+
+Rel(ms_accounts_A, accounts_db_A, "DB per service", "SQL")
+Rel(ms_mov_A, transactions_db_A, "DB per service", "SQL")
+Rel(ms_trf_A, transfers_db_A, "DB per service", "SQL")
+Rel(ms_trf_A, audit_db_A, "Auditoría", "SQL")
+Rel(ms_auth_A, sessions_db_A, "Sesiones/Tokens", "NoSQL API")
+Rel(ms_accounts_A, cache_A, "Cache-Aside", "Redis")
+
+Rel(ms_mov_A, message_bus_A, "Publica evento", "Kafka API")
+Rel(message_bus_A, ms_notif_A, "Consume eventos", "Kafka API")
+Rel(ms_notif_A, sms, "Notifica", "HTTPS")
+Rel(ms_notif_A, email, "Notifica", "SMTP")
+
+Rel(ms_accounts_A, core, "Consulta saldos", "SOAP/REST")
+Rel(ms_accounts_A, complement, "Enriquecimiento", "REST")
+Rel(ms_trf_A, trf_ext, "Orquesta transferencia", "SOAP/REST/ISO20022")
+
+' Observabilidad
+Rel(aksA, monitoring, "Métricas/logs/trazas", "Diagnostic Settings")
+Rel(aksB, monitoring, "Métricas/logs/trazas", "Diagnostic Settings")
+Rel(ms_trf_A, aiA, "Trazas/Dependencias", "OpenTelemetry")
+Rel(ms_trf_B, aiB, "Trazas/Dependencias", "OpenTelemetry")
+Rel(fluentA, laA, "Logs", "Agent/HTTPS")
+Rel(fluentB, laB, "Logs", "Agent/HTTPS")
+
+' Imágenes / secretos
+Rel(aksA, acr, "Pull imágenes", "HTTPS")
+Rel(aksB, acr, "Pull imágenes", "HTTPS")
+Rel(aksA, keyvault, "Secretos (MI/CSI)", "Managed Identity")
+Rel(aksB, keyvault, "Secretos (MI/CSI)", "Managed Identity")
+
+' Replicación / DR (conceptual)
+Rel(pgA, pgB, "Geo-replicación (RPO/RTO según NFR)", "Replicación")
+Rel(cosmosA, cosmosB, "Multi-región (active-active)", "Replicación")
+Rel(eventsA, eventsB, "Geo-DR / pairing", "DR")
+
+@enduml

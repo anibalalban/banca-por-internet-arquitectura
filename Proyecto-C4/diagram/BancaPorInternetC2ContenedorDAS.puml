@@ -1,0 +1,96 @@
+@startuml
+!include <c4/C4_Container.puml>  
+!include <office/Users/user.puml>
+!include <office/Users/mobile_user.puml>
+
+'LAYOUT_WITH_LEGEND()
+LAYOUT_TOP_DOWN()
+scale 0.8
+skinparam linetype ortho
+
+skinparam dpi 150
+
+title Diagrama de Contenedores - Banca Por Internet
+
+Person(customer, "Cliente Banca Personas", "<$user> <$mobile_user>\nCliente del banco (vía web o móvil)")
+
+System_Boundary(banking_system, "Banca Por Internet") {
+    Container(spa, "Aplicación Web (SPA)", "Angular", "Frontend Web de una sola página (ejecutándose en navegador)")
+    Container(mobile_app, "Aplicación Móvil", "Flutter", "App móvil multiplataforma (instalada en dispositivo)")
+
+    Container_Boundary(bff, "API Gateways (BFF)") {
+        Container(api_gateway_web, "API Gateway Web (BFF)", "Node.js (Express)", "Gateway para canal Web (BFF). Aplica Circuit Breaker en llamadas a servicios backend")
+        Container(api_gateway_mobile, "API Gateway Móvil (BFF)", "Node.js (Express)", "Gateway para canal Móvil (BFF). Aplica Circuit Breaker en llamadas a servicios backend")
+    }
+
+    Container_Boundary(domain, "Microservicios de Dominio") {
+        Container(accounts_srv, "MS - Cuentas", "Java Spring Boot", "Consulta de cuentas (lógica de negocio de cuentas)")
+        Container(transactions_srv, "MS - Movimientos", "Java Spring Boot", "Gestión de movimientos (transacciones de cuenta)")
+        Container(transfers_srv, "MS - Transferencias", "Java Spring Boot", "Procesa transferencias bancarias (entre cuentas y bancos)")
+        Container(notifications_srv, "MS - Notificaciones", "Java Spring Boot", "Publica alertas de eventos y envía notificaciones al cliente")
+        Container(auth_srv, "MS - Autenticación", "Java Spring Boot", "Autenticación de usuarios (OAuth2, JWT, biometría)")
+    }
+
+    Container_Boundary(data, "Almacenamiento de Datos") {
+        ContainerDb(accounts_db, "DB Cuentas", "PostgreSQL", "Base de datos de cuentas (exclusiva del MS Cuentas)")
+        ContainerDb(transactions_db, "DB Movimientos", "PostgreSQL", "Base de datos de movimientos (exclusiva del MS Movimientos)")
+        ContainerDb(transfers_db, "DB Transferencias", "PostgreSQL", "Base de datos de transferencias (exclusiva del MS Transferencias)")
+        ContainerDb(sessions_db, "DB Sesiones", "DynamoDB", "Almacén NoSQL para tokens/sesiones (MS Autenticación)")
+        ContainerDb(audit_db, "DB Auditoría", "PostgreSQL (Log)", "Base de datos de auditoría (append-only)")
+        Container(cache, "Caché Distribuida", "Redis", "Cache en memoria para datos frecuentes (patrón Cache-Aside)")
+    }
+
+    Container_Boundary(messaging, "Plataforma de Eventos") {
+        Container(message_bus, "Bus de Eventos", "Apache Kafka", "Bus de eventos para notificaciones (arquitectura EDA)")
+    }
+}
+
+System_Ext(mail_system, "Sistema de Correo Electrónico", "Envío interno de correos (SMTP)")
+System_Ext(sms_system, "Sistema de Notificación SMS", "Pasarela de SMS externa")
+System_Ext(mainframe, "Core Banking System", "Sistema bancario central (servicios SOAP/REST)")
+System_Ext(Complementarios, "Sistema de Datos Adicionales", "Servicio de datos adicionales de cliente")
+System_Ext(trf_ext, "Sistema de Transferencias", "Servicio externo para transferencias bancarias")
+System_Ext(banco_externo, "Banco Externo", "Red bancaria externa (transferencias interbancarias)")
+System_Ext(aim, "Sistema de Autenticación IAM", "Servicio central OAuth2 (emisión de JWT)")
+System_Ext(Biometrico, "Sistema de Autenticación Biométrico", "Servicio externo de verificación de identidad facial")
+
+Rel(customer, spa, "Usa vía navegador web")
+Rel(customer, mobile_app, "Usa aplicación móvil")
+
+Rel(spa, api_gateway_web, "Consume API REST", "HTTPS/REST")
+Rel(mobile_app, api_gateway_mobile, "Consume API REST", "HTTPS/REST")
+
+Rel(api_gateway_web, auth_srv, "Autenticación (OAuth2)", "HTTPS/REST")
+Rel(api_gateway_mobile, auth_srv, "Autenticación (OAuth2)", "HTTPS/REST")
+
+Rel(api_gateway_web, accounts_srv, "Consulta cuentas", "HTTPS/REST")
+Rel(api_gateway_mobile, accounts_srv, "Consulta cuentas", "HTTPS/REST")
+
+Rel(api_gateway_web, transactions_srv, "Consulta movimientos", "HTTPS/REST")
+Rel(api_gateway_mobile, transactions_srv, "Consulta movimientos", "HTTPS/REST")
+
+Rel(api_gateway_web, transfers_srv, "Realiza transferencias", "HTTPS/REST")
+Rel(api_gateway_mobile, transfers_srv, "Realiza transferencias", "HTTPS/REST")
+
+Rel(accounts_srv, accounts_db, "Lee/Escribe datos de cuentas", "SQL/JDBC")
+Rel(transactions_srv, transactions_db, "Lee/Escribe datos de movimientos", "SQL/JDBC")
+Rel(transfers_srv, transfers_db, "Lee/Escribe datos de transferencias", "SQL/JDBC")
+Rel(auth_srv, sessions_db, "Lee/Escribe tokens/sesiones", "API NoSQL")
+Rel(transfers_srv, audit_db, "Registra auditoría", "SQL")
+Rel(accounts_srv, cache, "Usa caché (lecturas frecuentes)", "Redis")
+
+Rel(transactions_srv, message_bus, "Publica evento de transacción", "Kafka")
+Rel(message_bus, notifications_srv, "Evento de transacción (suscripción)", "Kafka")
+
+Rel(notifications_srv, mail_system, "Envía notificación por correo", "SMTP")
+Rel(notifications_srv, sms_system, "Envía notificación por SMS", "HTTPS/API")
+
+Rel(accounts_srv, mainframe, "Obtiene datos de cuentas/saldos", "SOAP/REST")
+Rel(accounts_srv, Complementarios, "Obtiene datos adicionales del cliente", "HTTPS/REST")
+Rel(transactions_srv, mainframe, "Obtiene movimientos históricos", "SOAP/REST")
+Rel(transfers_srv, trf_ext, "Orquesta transferencia bancaria", "SOAP/REST")
+Rel(trf_ext, banco_externo, "Ejecuta transferencia interbancaria", "SOAP/ISO20022")
+Rel(auth_srv, aim, "Verifica credenciales y tokens", "HTTPS/OAuth2")
+Rel(auth_srv, Biometrico, "Verificación facial (onboarding)", "HTTPS/REST")
+
+@enduml

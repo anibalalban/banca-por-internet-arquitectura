@@ -1,0 +1,56 @@
+@startuml
+
+!include ../include/C4_Container.puml
+!include ../include/C4_Component.puml
+!include ../include/C4_Context.puml
+
+LAYOUT_TOP_DOWN()
+title Diagrama de Componentes – MS Autenticación (Azure)
+
+Person(customer, "Cliente Banca Personas", "Usuario (web/móvil)") 
+
+System_Ext(biometric_system, "Sistema Biométrico Externo", "REST","Servicio externo de verificación facial")
+
+System_Boundary(banking_system, "Banca Por Internet") {
+      Container(spa, "Aplicación Web (SPA)", "Angular", "Frontend Web de una sola página (ejecutándose en navegador)")
+    Container(mobile_app, "Aplicación Móvil", "Flutter", "App móvil multiplataforma (instalada en dispositivo)")
+
+    Container_Boundary(bff, "API Gateways (BFF)") {
+        Container(api_gateway_web, "API Gateway Web (BFF)", "Node.js (Express)", "Gateway para canal Web (BFF). Aplica Circuit Breaker en llamadas a servicios backend")
+        Container(api_gateway_mobile, "API Gateway Móvil (BFF)", "Node.js (Express)", "Gateway para canal Móvil (BFF). Aplica Circuit Breaker en llamadas a servicios backend")
+    }
+
+    Container_Boundary(auth_boundary, "MSAutenticación") {
+    Component(auth_api, "API de Autenticación", "Node.js (Express)", "Expone endpoints OAuth2 para login, refresh token, etc.")
+    Component(auth_logic, "Lógica de Autenticación", "Java/Spring Boot", "Gestiona flujos OAuth2, genera y valida JWT")
+    Component(bio_adapter, "Integración Biométrica", "Java", "Lógica de verificación facial (llama a servicio externo)")
+    ContainerDb(token_store, "Almacén de Tokens/Sessiones", "Azure Cosmos DB (NoSQL)", "Guarda tokens de acceso y refresh tokens")
+
+    }
+    Container(azure_ad_b2c, "Azure AD B2C", "Servicio de Identidad Azure", "Emite tokens OAuth2/JWT para usuarios (gestión de identidad)")
+    Container(azure_key_vault, "Azure Key Vault", "Servicio de Seguridad Azure", "Almacena secretos y claves criptográficas de forma segura")
+    Container(aks, "Azure Kubernetes Service (AKS)", "Kubernetes", "Orquestación de contenedores en la nube (multirregión)")
+    ContainerDb(redis_cache, "Azure Cache for Redis", "Cache en memoria", "Cache de tokens/sessiones para consultas frecuentes")
+
+}
+
+Rel(customer, spa, "Usa vía navegador web")
+Rel(customer, mobile_app, "Usa aplicación móvil")
+
+Rel(spa, api_gateway_web, "Consume API REST", "HTTPS/REST")
+Rel(mobile_app, api_gateway_mobile, "Consume API REST", "HTTPS/REST")
+
+Rel(customer, auth_api, "Autenticación con credenciales/biometría", "HTTPS (OAuth2)")
+Rel(api_gateway_web, auth_api, "Solicita tokens de acceso (login)", "HTTPS/REST")
+Rel(api_gateway_mobile, auth_api, "Solicita tokens de acceso (login)", "HTTPS/REST")
+
+Rel(auth_api, azure_ad_b2c, "Verifica credenciales y obtiene tokens", "HTTPS/OAuth2")
+Rel(auth_logic, token_store, "Lee/Escribe tokens de sesión", "NoSQL (Cosmos DB)")
+Rel(auth_logic, bio_adapter, "Procesa verificación biométrica", "Llamada interna")
+Rel(bio_adapter, biometric_system, "Solicita verificación de identidad facial", "HTTPS/REST")
+
+Rel(auth_api, azure_key_vault, "Obtiene secretos (certificados, client secrets)", "HTTPS (Azure SDK)")
+Rel(token_store, redis_cache, "Cache de tokens para aceleración", "Cache-Aside")
+Rel(aks, auth_api, "Despliegue contenedores", "AKS (multirregión)")
+
+@enduml

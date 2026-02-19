@@ -1,0 +1,37 @@
+@startuml
+!include <c4/C4_Context.puml>  
+!include <office/Users/user.puml>
+!include <office/Users/mobile_user.puml>
+
+LAYOUT_WITH_LEGEND()
+
+title Diagrama de Contexto para Banco por Internet
+
+Person(customer  , "Cliente Banca Personas" , "<$user> <$mobile_user>\n Un cliente del Banco, con cuentas en banca personas" )
+
+System(banking_system, "Banca Por Internet", "Permite al usuario consultar movimientos y realizar pagos y transferencias interbancarias.")
+
+System_Ext(mail_system, "Sistema de Correo Electrónico", "Sistema interno de Correo Electrónico.")
+System_Ext(sms_system, "Sistema Notificación SMS", "Permite el envío de notificaciones SMS.")
+System_Ext(mainframe, "Core Banking System", "Contiene información básica de cliente, movimientos, productos, etc.")
+System_Ext(Biometrico, "Sistema de Autenticación Biométrico", "Sistema que autentica mediante reconocimiento facial.")
+System_Ext(Complementarios, "Sistema Datos Adicionales", "Complementa la información del cliente cuando se requiere en detalle.")
+System_Ext(trf_ext, "Sistema de Transferencias", "Sistema para manejo de transferencias propias, a terceros y transferencias interbancarias")
+System_Ext(aim, "Sistema de Autenticación IAM", "Sistema de administración de identidades que maneja OAuth2.0.")
+System_Ext(banco_externo, "Banco Externo", "Entidad bancaria externa para realizar transferencias interbancarias.")
+
+Rel(customer, banking_system, "Usa")
+Rel_Back(customer, mail_system, "Recibe correo de")
+Rel_Back(customer, sms_system, "Recibe SMS de")
+Rel(banking_system, mail_system, "Envía Correo", "SMTP")
+Rel(banking_system, sms_system, "Envía SMS")
+Rel(aim, mail_system, "Envía Correo OTP", "SMTP")
+Rel(aim, sms_system, "Envía SMS OTP")
+Rel(banking_system, mainframe, "Consulta información")
+Rel(banking_system, Biometrico, "Verifica identidad")
+Rel(banking_system, trf_ext, "Orquesta transferencias")
+Rel(banking_system, aim, "Autentica usuarios")
+Rel(banking_system, Complementarios, "Consulta datos adicionales")
+Rel(trf_ext, banco_externo, "Envía transferencias interbancarias")
+
+@enduml

@@ -1,0 +1,24 @@
+@startuml
+!include ../include/C4_Container.puml
+!include ../include/C4_Component.puml
+!include ../include/C4_Context.puml
+
+LAYOUT_TOP_DOWN()
+Container_Boundary(ms_mov, "MS – Movimientos (AKS)") {
+    Component(api_mov, "API Movimientos", "Java Spring Boot","Expone endpoint REST (/movimientos) protegido con OAuth2/JWT")
+        ' @OAuth2: valida tokens emitidos por Azure AD B2C
+        ' @ReadinessProbe configurado para salud
+    Component(domain_mov, "Dominio Movimientos", "Java Spring Boot","Gestiona lógica de consulta de movimientos")
+        ' @CircuitBreaker: protege llamadas a Core Bancario externo
+    Component(cache_mov, "Cache Movimientos", "Azure Cache for Redis", "Cache-Aside para lecturas frecuentes de movimientos")
+    Component(db_mov, "DB Movimientos", "Azure SQL Database (PostgreSQL)","Almacena historiales de transacciones (ACID, cifrado AES-256)")
+}
+System_Ext(mainframe, "Core Bancario", "SOAP/REST", "Servicio legado de datos maestros")
+System_Ext(event_bus, "Bus de Eventos (Kafka)", "Pub/Sub", "Eventos de transacciones")
+Rel(api_mov, domain_mov, "Consulta movimientos", "HTTPS/TLS")
+Rel(domain_mov, cache_mov, "Cache-Aside de resultados", "Redis/TLS")
+Rel(domain_mov, db_mov, "Lee/Escribe movimientos", "SQL/TLS")
+Rel(domain_mov, mainframe, "Consulta histórico completo", "SOAP/TLS")
+Rel(domain_mov, event_bus, "Publica evento de transacción", "Kafka/TLS")
+@enduml
+

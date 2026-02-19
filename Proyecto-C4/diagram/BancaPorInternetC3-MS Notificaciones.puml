@@ -1,0 +1,33 @@
+@startuml
+!include ../include/C4_Container.puml
+!include ../include/C4_Component.puml
+!include ../include/C4_Context.puml
+
+LAYOUT_TOP_DOWN()
+title Diagrama de Componentes – MS Notoficaciones (Azure)
+
+        Container(transactions_srv, "MS - Movimientos", "Java Spring Boot", "Gestión de movimientos (transacciones de cuenta)")
+
+
+Container_Boundary(notif, "MS - Notificaciones (AKS)") {
+       
+
+    Component(events, "Procesador de Eventos", "Java/Spring", "Suscribe a Kafka/Event Hub (HTTPS/TLS) para eventos de transacciones")
+    Component(email, "Servicio de Correo SMTP", "SendGrid/Azure", "Envía correos (SMTP/TLS) con plantillas") 
+    Component(sms, "Servicio de SMS", "Java/Spring", "Envía SMS vía proveedor externo (HTTPS/TLS)")
+    ComponentDb(db_notif, "DB Notificaciones", "Azure SQL DB", "Almacena logs de notificaciones (AES-256)")
+}
+' Use Key Vault for SMTP/SMS API keys
+' Habilitar liveness/readiness probes en contenedores
+' Circuit breaker en envíos externos
+System_Ext(mail_system, "Sistema de Correo Electrónico", "Envío interno de correos (SMTP)")
+System_Ext(sms_system, "Sistema de Notificación SMS", "Pasarela de SMS externa")
+
+Rel(transactions_srv, events, "Publica evento (Kafka)")
+Rel(events, email, "Genera correo de alerta", "SMTP/TLS")
+Rel(events, sms, "Genera SMS de alerta", "HTTPS/TLS")
+Rel(email, mail_system, "Envía correo", "SMTP/TLS")
+Rel(sms, sms_system, "Envía SMS", "HTTPS/TLS")
+Rel(events, db_notif, "Registra evento de notificación", "SQL/TLS")
+@enduml
+
